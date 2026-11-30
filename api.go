@@ -9,7 +9,6 @@ import (
 
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
 )
 
 // annotationPrefix selects the annotations the JSON API returns. Only the
@@ -31,6 +30,7 @@ type apiResource struct {
 	StatusMessage     string            `json:"statusMessage,omitempty"`
 	CreationTimestamp string            `json:"creationTimestamp,omitempty"`
 	Annotations       map[string]string `json:"annotations,omitempty"`
+	Labels            map[string]string `json:"labels,omitempty"`
 }
 
 type apiResourceList struct {
@@ -43,6 +43,8 @@ type apiResourceList struct {
 //	kind=ClusterStack,NativeVsphereVM   (default: every watched kind)
 //	namespace=default                    (comma-separated)
 //	annotation=stuttgart-things.com/source-path   (only objects carrying it)
+//	annotation=stuttgart-things.com/order-id=ord-123   (... with this value)
+//	labelSelector=stuttgart-things.com/order-id=ord-123   (Kubernetes selector)
 func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kinds, err := w.srv.resolveKinds(q.Get("kind"))
@@ -50,8 +52,19 @@ func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) 
 		writeJSONError(rw, http.StatusBadRequest, status.Convert(err).Message())
 		return
 	}
+	sel, err := parseLabelSelector(q.Get("labelSelector"))
+	if err != nil {
+		writeJSONError(rw, http.StatusBadRequest, status.Convert(err).Message())
+		return
+	}
 	nsFilter := parseCSV(q.Get("namespace"))
-	mustHave := strings.TrimSpace(q.Get("annotation"))
+	// annotation=key checks presence, annotation=key=value the value too.
+	// Annotation keys cannot contain "=", so the first one splits.
+	mustHave, wantValue, checkValue := strings.Cut(strings.TrimSpace(q.Get("annotation")), "=")
+	if checkValue && mustHave == "" {
+		writeJSONError(rw, http.StatusBadRequest, "annotation filter needs a key: annotation=key or annotation=key=value")
+		return
+	}
 
 	out := apiResourceList{Items: []apiResource{}}
 	for _, kind := range kinds {
@@ -60,7 +73,7 @@ func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) 
 			// Kind not served by the cluster (yet): same as GetResources.
 			continue
 		}
-		objs, err := inf.Lister().List(labels.Everything())
+		objs, err := inf.Lister().List(sel)
 		if err != nil {
 			slog.Error("failed to list cached resources for api", "kind", kind, "error", err)
 			writeJSONError(rw, http.StatusInternalServerError, "failed to list "+kind)
@@ -79,7 +92,8 @@ func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) 
 			}
 			ann := fleetAnnotations(item)
 			if mustHave != "" {
-				if _, ok := ann[mustHave]; !ok {
+				v, ok := ann[mustHave]
+				if !ok || (checkValue && v != wantValue) {
 					continue
 				}
 			}
@@ -93,6 +107,7 @@ func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) 
 				StatusMessage:     st.StatusMessage,
 				CreationTimestamp: st.CreationTimestamp,
 				Annotations:       ann,
+				Labels:            st.Labels,
 			})
 		}
 	}
@@ -118,8 +133,18 @@ func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) 
 // fleetAnnotations returns the object's annotations under annotationPrefix,
 // or nil when it has none.
 func fleetAnnotations(item *unstructured.Unstructured) map[string]string {
+	return withFleetPrefix(item.GetAnnotations())
+}
+
+// fleetLabels returns the object's labels under annotationPrefix (the
+// same rule as for annotations), or nil when it has none.
+func fleetLabels(item *unstructured.Unstructured) map[string]string {
+	return withFleetPrefix(item.GetLabels())
+}
+
+func withFleetPrefix(in map[string]string) map[string]string {
 	var out map[string]string
-	for k, v := range item.GetAnnotations() {
+	for k, v := range in {
 		if strings.HasPrefix(k, annotationPrefix) {
 			if out == nil {
 				out = map[string]string{}

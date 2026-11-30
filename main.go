@@ -428,7 +428,24 @@ func toResourceStatus(item *unstructured.Unstructured, kind string, rk ResourceK
 		Generation:         toInt64(item.Object["metadata"], "generation"),
 		ObservedGeneration: toInt64(item.Object["status"], "observedGeneration"),
 		CreationTimestamp:  getCreationTimestamp(item),
+		Annotations:        fleetAnnotations(item),
+		Labels:             fleetLabels(item),
 	}
+}
+
+// parseLabelSelector turns ResourceRequest.label_selector into a
+// selector; empty selects everything. A malformed selector is the
+// caller's mistake, so it answers InvalidArgument.
+func parseLabelSelector(sel string) (labels.Selector, error) {
+	sel = strings.TrimSpace(sel)
+	if sel == "" {
+		return labels.Everything(), nil
+	}
+	parsed, err := labels.Parse(sel)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid label selector %q: %v", sel, err)
+	}
+	return parsed, nil
 }
 
 // maxConditionMessageBytes caps Condition.message. Crossplane messages
@@ -545,6 +562,10 @@ func (s *server) GetResources(ctx context.Context, req *resourceservice.Resource
 	if err != nil {
 		return nil, err
 	}
+	sel, err := parseLabelSelector(req.LabelSelector)
+	if err != nil {
+		return nil, err
+	}
 
 	var allResources []*resourceservice.ResourceStatus
 	for _, kind := range kinds {
@@ -558,7 +579,7 @@ func (s *server) GetResources(ctx context.Context, req *resourceservice.Resource
 			slog.Warn("kind has no informer cache, skipping", "kind", kind)
 			continue
 		}
-		objs, err := inf.Lister().List(labels.Everything())
+		objs, err := inf.Lister().List(sel)
 		if err != nil {
 			return nil, fmt.Errorf("error listing cached resources for kind %s: %w", kind, err)
 		}
@@ -775,9 +796,16 @@ func (s *server) GetResourceDetail(ctx context.Context, req *resourceservice.Res
 // Each kind's informer replays its current cache as ADDED events on
 // subscribe, then live ADDED/MODIFIED/DELETED deltas follow until the
 // client disconnects. ResourceRequest.count is ignored — a watch is
-// unbounded by nature.
+// unbounded by nature. ResourceRequest.label_selector filters both the
+// replay and the live events, the way a Kubernetes watch with a selector
+// does: an object whose labels change into the selector arrives as
+// ADDED, one that changes out of it as DELETED.
 func (s *server) WatchResources(req *resourceservice.ResourceRequest, stream resourceservice.ResourceService_WatchResourcesServer) error {
 	kinds, err := s.resolveKinds(req.Kind)
+	if err != nil {
+		return err
+	}
+	sel, err := parseLabelSelector(req.LabelSelector)
 	if err != nil {
 		return err
 	}
@@ -797,7 +825,7 @@ func (s *server) WatchResources(req *resourceservice.ResourceRequest, stream res
 			continue
 		}
 		rk := s.config.Resources[kind]
-		reg, err := inf.Informer().AddEventHandler(watchHandler(kind, rk, events, overflow))
+		reg, err := inf.Informer().AddEventHandler(watchHandler(kind, rk, sel, events, overflow))
 		if err != nil {
 			return status.Errorf(codes.Internal, "registering watch for kind %s: %v", kind, err)
 		}
@@ -830,12 +858,14 @@ func (s *server) WatchResources(req *resourceservice.ResourceRequest, stream res
 // a ResourceEvent and feed it to the stream. Sends are non-blocking:
 // the callbacks run on the informer's shared goroutine and must never
 // block it, so an overflowing buffer signals overflow instead.
-func watchHandler(kind string, rk ResourceKind, events chan<- *resourceservice.ResourceEvent, overflow chan<- struct{}) cache.ResourceEventHandlerFuncs {
-	emit := func(t resourceservice.EventType, obj any) {
-		item, ok := asUnstructured(obj)
-		if !ok {
-			return
-		}
+//
+// sel decides which objects the client sees. An update is judged on the
+// old and the new object: both match → MODIFIED, only the new one →
+// ADDED, only the old one → DELETED (carrying the old state, as the API
+// server does), neither →
+// nothing.
+func watchHandler(kind string, rk ResourceKind, sel labels.Selector, events chan<- *resourceservice.ResourceEvent, overflow chan<- struct{}) cache.ResourceEventHandlerFuncs {
+	emit := func(t resourceservice.EventType, item *unstructured.Unstructured) {
 		ev := &resourceservice.ResourceEvent{Type: t, Resource: toResourceStatus(item, kind, rk)}
 		select {
 		case events <- ev:
@@ -846,10 +876,38 @@ func watchHandler(kind string, rk ResourceKind, events chan<- *resourceservice.R
 			}
 		}
 	}
+	matches := func(item *unstructured.Unstructured) bool {
+		return sel.Matches(labels.Set(item.GetLabels()))
+	}
 	return cache.ResourceEventHandlerFuncs{
-		AddFunc:    func(obj any) { emit(resourceservice.EventType_ADDED, obj) },
-		UpdateFunc: func(_, newObj any) { emit(resourceservice.EventType_MODIFIED, newObj) },
-		DeleteFunc: func(obj any) { emit(resourceservice.EventType_DELETED, obj) },
+		AddFunc: func(obj any) {
+			if item, ok := asUnstructured(obj); ok && matches(item) {
+				emit(resourceservice.EventType_ADDED, item)
+			}
+		},
+		UpdateFunc: func(oldObj, newObj any) {
+			item, ok := asUnstructured(newObj)
+			if !ok {
+				return
+			}
+			old, hasOld := asUnstructured(oldObj)
+			was := hasOld && matches(old)
+			switch is := matches(item); {
+			case was && is:
+				emit(resourceservice.EventType_MODIFIED, item)
+			case is:
+				emit(resourceservice.EventType_ADDED, item)
+			case was:
+				// Like the API server: the last state that matched, so
+				// the client can still tell which selection it left.
+				emit(resourceservice.EventType_DELETED, old)
+			}
+		},
+		DeleteFunc: func(obj any) {
+			if item, ok := asUnstructured(obj); ok && matches(item) {
+				emit(resourceservice.EventType_DELETED, item)
+			}
+		},
 	}
 }
 

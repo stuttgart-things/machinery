@@ -28,6 +28,8 @@ dashboard; read-only.
 | `kind` | `ClusterStack,NativeVsphereVM` | only these kinds (default: all watched) |
 | `namespace` | `default` | only these namespaces (comma-separated) |
 | `annotation` | `stuttgart-things.com/source-path` | only objects carrying this annotation |
+| `annotation` | `stuttgart-things.com/order-id=ord-123` | only objects whose annotation has this value |
+| `labelSelector` | `stuttgart-things.com/order-id=ord-123` | Kubernetes label selector (`=`, `!=`, `in`, `!key`, …); invalid is a `400` |
 
 ```bash
 curl -s 'http://localhost:8080/api/v1/resources?annotation=stuttgart-things.com/source-path'
@@ -37,7 +39,7 @@ curl -s 'http://localhost:8080/api/v1/resources?annotation=stuttgart-things.com/
 {"items":[{"kind":"ClusterStack","apiVersion":"config.stuttgart-things.com/v1alpha1","name":"app-dev","namespace":"default","ready":true,"creationTimestamp":"2026-09-21T10:12:03Z","annotations":{"stuttgart-things.com/management-cluster":"machinery","stuttgart-things.com/source-path":"clusters/labda/vsphere/machinery-xrs/app-dev.yaml"}}]}
 ```
 
-Only annotations under `stuttgart-things.com/` are returned (never
+Only annotations and labels under `stuttgart-things.com/` are returned (never
 `kubectl.kubernetes.io/last-applied-configuration`). `source-path` names the
 file the XR lives in, so filtering on it yields exactly the ordered top-level
 XRs, without the objects their compositions create
@@ -91,6 +93,7 @@ service ResourceService {
 message ResourceRequest {
   int32 count = 1;    // -1 for all, max 1000
   string kind = 2;    // e.g. "VsphereVM", comma-separated, or "*" for all
+  string label_selector = 3; // e.g. "stuttgart-things.com/order-id=ord-123"; empty = all
 }
 
 message ResourceDetailRequest {
@@ -111,6 +114,8 @@ message ResourceStatus {
   int64 generation = 9;               // metadata.generation
   int64 observed_generation = 10;     // status.observedGeneration, 0 if absent
   string creation_timestamp = 11;     // metadata.creationTimestamp, RFC 3339
+  map<string, string> annotations = 12; // only stuttgart-things.com/* keys
+  map<string, string> labels = 13;      // only stuttgart-things.com/* keys
 }
 
 message Condition {
@@ -130,6 +135,12 @@ message ResourceEvent {
 ```
 
 `GetResources` / `GetResourceDetail` answer from a shared informer cache — one watch per configured kind, no per-request API-server calls. `WatchResources` is a server stream: the current state replays as `ADDED` events on subscribe, then live `ADDED` / `MODIFIED` / `DELETED` deltas follow.
+
+`label_selector` (Kubernetes selector syntax) filters `GetResources` and `WatchResources`; a malformed one is `InvalidArgument`. The watch treats the selector like a Kubernetes watch does: an object whose labels change into it arrives as `ADDED`, one that changes out of it as `DELETED` (carrying its last matching state, so its labels still show the selection it left), a change while matching as `MODIFIED`. For example, all objects of one order:
+
+```bash
+machinery-client watch --kind='*' --selector=stuttgart-things.com/order-id=ord-123
+```
 
 All three RPCs carry the same `ResourceStatus` projection:
 

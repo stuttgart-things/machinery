@@ -125,6 +125,7 @@ func runList(args []string) int {
 	registerCommon(fs, &c)
 	kind := fs.String("kind", "*", "kind to fetch (* for every configured kind)")
 	count := fs.Int("count", -1, "max resources to return (-1 = all)")
+	selector := fs.String("selector", "", "label selector, e.g. stuttgart-things.com/order-id=ord-123")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -139,8 +140,9 @@ func runList(args []string) int {
 	defer cancel()
 
 	resp, err := resourceservice.NewResourceServiceClient(conn).GetResources(ctx, &resourceservice.ResourceRequest{
-		Count: int32(*count),
-		Kind:  *kind,
+		Count:         int32(*count),
+		Kind:          *kind,
+		LabelSelector: *selector,
 	})
 	if err != nil {
 		return fail(err)
@@ -226,6 +228,7 @@ func runWatch(args []string) int {
 	var c commonFlags
 	registerCommon(fs, &c)
 	kind := fs.String("kind", "*", "kind(s) to watch, comma-separated (* = every configured kind)")
+	selector := fs.String("selector", "", "label selector, e.g. stuttgart-things.com/order-id=ord-123")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -242,7 +245,7 @@ func runWatch(args []string) int {
 	defer stop()
 
 	stream, err := resourceservice.NewResourceServiceClient(conn).WatchResources(ctx,
-		&resourceservice.ResourceRequest{Kind: *kind})
+		&resourceservice.ResourceRequest{Kind: *kind, LabelSelector: *selector})
 	if err != nil {
 		return fail(err)
 	}
