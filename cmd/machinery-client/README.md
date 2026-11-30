@@ -24,7 +24,7 @@ go build -o machinery-client ./cmd/machinery-client
 
 | Command   | RPC                                  | Notes |
 |-----------|--------------------------------------|---|
-| `list`    | `ResourceService.GetResources`       | `--kind=*` returns every configured kind |
+| `list`    | `ResourceService.GetResources`       | `--kind=*` returns every configured kind; `--selector` filters by label |
 | `get`     | `ResourceService.GetResourceDetail`  | `--kind` + `--name` required; `--namespace` for namespaced CRs. Shows creation time, generation/observed generation and one line per condition (type, status, reason, message cut to 120 chars, last transition) |
 | `watch`   | `ResourceService.WatchResources`     | streams live ADDED/MODIFIED/DELETED events; Ctrl-C to stop |
 | `health`  | `grpc.health.v1.Health/Check`        | non-zero exit if the server isn't `SERVING` |
@@ -53,6 +53,7 @@ kubectl -n machinery port-forward svc/machinery 50051:50051 &
 machinery-client list  --kind=VsphereVMAnsible          # all of them; --count=N to cap
 machinery-client get   --kind=VsphereVMAnsible --name=demo-vm --namespace=demo
 machinery-client watch --kind='*'
+machinery-client watch --kind='*' --selector=stuttgart-things.com/order-id=ord-123
 machinery-client health
 ```
 
