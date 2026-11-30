@@ -1,3 +1,10 @@
+# [1.20.0](https://github.com/stuttgart-things/machinery/compare/v1.19.0...v1.20.0) (2026-11-30)
+
+
+### Features
+
+* label selector for GetResources/WatchResources, fleet labels and annotations in ResourceStatus ([#116](https://github.com/stuttgart-things/machinery/issues/116)) ([#123](https://github.com/stuttgart-things/machinery/issues/123)) ([0b65f3a](https://github.com/stuttgart-things/machinery/commit/0b65f3a480f21de357ae73eb979dc73a1a1c2909))
+
 # [1.19.0](https://github.com/stuttgart-things/machinery/compare/v1.18.0...v1.19.0) (2026-11-25)
 
 
