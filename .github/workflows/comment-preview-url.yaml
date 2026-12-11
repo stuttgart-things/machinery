@@ -22,11 +22,16 @@ jobs:
     # has the `preview` label attached — `reopened` doesn't fire a
     # `labeled` event, so we have to check the current label set.
     if: |
-      (github.event.action == 'labeled' && github.event.label.name == 'preview') ||
-      (github.event.action == 'reopened' && contains(github.event.pull_request.labels.*.name, 'preview'))
+      vars.PREVIEW_ARGOCD_HOST != '' && (
+        (github.event.action == 'labeled' && github.event.label.name == 'preview') ||
+        (github.event.action == 'reopened' && contains(github.event.pull_request.labels.*.name, 'preview'))
+      )
     uses: stuttgart-things/github-workflow-templates/.github/workflows/call-comment-preview-url.yaml@15bb803fd72658fda50120f8a566d5594061e6ee # v1.2.0
     with:
       hostname-prefix: machinery-pr
       hostname-domain: homerun2-dev.sthings-vsphere.labul.sva.de
+      # The Argo CD host comes from the org variable PREVIEW_ARGOCD_HOST, not a
+      # committed hostname; unset, the job is skipped, not a broken link.
+      argocd-base-url: ${{ vars.PREVIEW_ARGOCD_HOST }}
       namespace-prefix: machinery-pr
     secrets: inherit # pragma: allowlist secret
