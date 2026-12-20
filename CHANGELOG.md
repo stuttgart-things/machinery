@@ -1,3 +1,10 @@
+# [1.21.0](https://github.com/stuttgart-things/machinery/compare/v1.20.0...v1.21.0) (2026-12-20)
+
+
+### Features
+
+* **api:** return infoFields in /api/v1/resources ([#130](https://github.com/stuttgart-things/machinery/issues/130)) ([9147394](https://github.com/stuttgart-things/machinery/commit/9147394713be2403a17099244e27884b89427c44)), closes [stuttgart-things/sthings-backstage#378](https://github.com/stuttgart-things/sthings-backstage/issues/378)
+
 # [1.20.0](https://github.com/stuttgart-things/machinery/compare/v1.19.0...v1.20.0) (2026-11-30)
 
 
