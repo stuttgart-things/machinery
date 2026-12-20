@@ -20,7 +20,10 @@ const annotationPrefix = "stuttgart-things.com/"
 // apiResource is one XR as GET /api/v1/resources returns it. The
 // annotations are what a consumer needs to act on the object in git:
 // source-path names the file the XR lives in, management-cluster the
-// plane that reconciles it (stuttgart-things#4073).
+// plane that reconciles it (stuttgart-things#4073). infoFields are the
+// kind's configured infoFields by label, the same values the detail view
+// and gRPC show (e.g. a VM's CPU, Memory and Disk for Backstage's resize
+// form, sthings-backstage#378).
 type apiResource struct {
 	Kind              string            `json:"kind"`
 	APIVersion        string            `json:"apiVersion"`
@@ -31,6 +34,7 @@ type apiResource struct {
 	CreationTimestamp string            `json:"creationTimestamp,omitempty"`
 	Annotations       map[string]string `json:"annotations,omitempty"`
 	Labels            map[string]string `json:"labels,omitempty"`
+	InfoFields        map[string]string `json:"infoFields,omitempty"`
 }
 
 type apiResourceList struct {
@@ -108,6 +112,7 @@ func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) 
 				CreationTimestamp: st.CreationTimestamp,
 				Annotations:       ann,
 				Labels:            st.Labels,
+				InfoFields:        nilIfEmpty(st.InfoFields),
 			})
 		}
 	}
@@ -128,6 +133,15 @@ func (w *webServer) handleAPIResources(rw http.ResponseWriter, r *http.Request) 
 	if err := json.NewEncoder(rw).Encode(out); err != nil {
 		slog.Error("failed to encode api resources", "error", err)
 	}
+}
+
+// nilIfEmpty leaves an empty map out of the JSON (omitempty skips nil and
+// empty maps alike; this keeps the struct value nil for tests too).
+func nilIfEmpty(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	return m
 }
 
 // fleetAnnotations returns the object's annotations under annotationPrefix,

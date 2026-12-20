@@ -21,7 +21,11 @@ Client (gRPC)  ──> gRPC :50051 ─┘        (dynamic client)
 
 `GET /api/v1/resources` returns the watched objects as JSON, for programmatic
 clients such as the Backstage claim picker. Same informer cache as the
-dashboard; read-only.
+dashboard; read-only. Each item carries the fleet annotations and labels
+(`stuttgart-things.com/…` only) and, under `infoFields`, the kind's
+configured `infoFields` by label -- the values the detail view shows (left
+out when there are none). Backstage's resize form reads a VM's current
+`CPU`, `Memory` and `Disk` from there (sthings-backstage#378).
 
 | Query | Example | Effect |
 |---|---|---|
