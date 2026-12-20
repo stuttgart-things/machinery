@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 )
 
 func apiTestVM(name, ns string, annotations map[string]any) *unstructured.Unstructured {
@@ -134,5 +137,49 @@ func TestAPIResourcesUnknownKind(t *testing.T) {
 	var body map[string]string
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil || body["error"] == "" {
 		t.Errorf("expected JSON error body, got %q", rr.Body.String())
+	}
+}
+
+func TestAPIResourcesReturnsInfoFields(t *testing.T) {
+	vm := apiTestVM("vm-a", "default", map[string]any{
+		"stuttgart-things.com/source-path": "clusters/labul/proxmox/machinery-labul-orders-xrs/vm-a.yaml",
+	})
+	vm.Object["spec"] = map[string]any{"vm": map[string]any{"cpu": "16", "memory": "24576", "disk": "200"}}
+	bare := apiTestVM("vm-b", "default", nil)
+
+	cfg := defaultConfig()
+	rk := cfg.Resources["HarvesterVM"]
+	rk.InfoFields = []InfoField{
+		{Label: "CPU", Path: "spec.vm.cpu"},
+		{Label: "Memory", Path: "spec.vm.memory"},
+		{Label: "Disk", Path: "spec.vm.disk"},
+	}
+	cfg.Resources["HarvesterVM"] = rk
+	scheme := runtime.NewScheme()
+	srv := buildTestServer(t, dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, testListKinds, vm, bare), cfg)
+
+	rr, list := getAPI(t, srv, "/api/v1/resources?kind=HarvesterVM")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if len(list.Items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(list.Items))
+	}
+	want := map[string]string{"CPU": "16", "Memory": "24576", "Disk": "200"}
+	got := list.Items[0].InfoFields
+	if len(got) != len(want) {
+		t.Fatalf("infoFields = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("infoFields[%s] = %q, want %q", k, got[k], v)
+		}
+	}
+	// A VM without the fields carries no infoFields key at all.
+	if list.Items[1].InfoFields != nil {
+		t.Errorf("vm-b infoFields = %v, want none", list.Items[1].InfoFields)
+	}
+	if n := strings.Count(rr.Body.String(), `"infoFields"`); n != 1 {
+		t.Errorf("infoFields appears %d times in the JSON, want once (left out when empty)", n)
 	}
 }
