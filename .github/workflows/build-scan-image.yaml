@@ -16,9 +16,11 @@ concurrency:
 jobs:
   build-pr:
     if: github.event_name == 'pull_request'
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@15bb803fd72658fda50120f8a566d5594061e6ee # v1.2.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@27ec1fc04fac8e0e7fcc1c57094575fa1ca34eec # v2.2.0
     with:
       runs-on: ubuntu-latest
+      # A hanging push is stopped after this time and counts as failed.
+      push-timeout-minutes: 5
       registry: ghcr.io
       tags: pr-${{ github.event.number }}-${{ github.event.pull_request.head.sha }},pr-${{ github.event.number }}
     secrets: inherit # pragma: allowlist secret
@@ -33,9 +35,10 @@ jobs:
     permissions:
       contents: read
       packages: write # ghcr.io fallback push
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-ko-build.yaml@27ec1fc04fac8e0e7fcc1c57094575fa1ca34eec # v2.2.0
     with:
       runs-on: ubuntu-latest
+      push-timeout-minutes: 5
       push-retries: 2
       fallback-registry: ghcr.io
     secrets: inherit # pragma: allowlist secret
@@ -48,7 +51,7 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the private scratch image after a fallback
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@27ec1fc04fac8e0e7fcc1c57094575fa1ca34eec # v2.2.0
     with:
       runs-on: ubuntu-latest
       image-ref: ${{ needs.build-main.outputs.image-ref }}
@@ -71,7 +74,7 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the private scratch image after a fallback
-    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@55ac6151d69e1dc14f403c4c9876487b7d657b59 # v1.4.0
+    uses: stuttgart-things/github-workflow-templates/.github/workflows/call-dagger-trivy-image-scan.yaml@27ec1fc04fac8e0e7fcc1c57094575fa1ca34eec # v2.2.0
     with:
       runs-on: ubuntu-latest
       image-ref: ${{ needs.build-main.outputs.image-ref }}
