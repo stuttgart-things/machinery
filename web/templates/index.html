@@ -265,7 +265,6 @@
             font-size: 0.9rem;
             color: var(--text);
         }
-        .detail-refresh { display: none; }
         footer {
             margin-top: 2rem;
             padding: 1rem 0;
@@ -315,10 +314,18 @@
 
         <div id="resource-list"
              hx-get="{{base}}/resources?kind=*"
-             hx-trigger="load"
+             hx-trigger="load, refresh"
              hx-sync="this:abort"
              hx-indicator="#spinner">
         </div>
+
+        <template id="missing-resource">
+            <div class="detail-view">
+                <button class="back-btn" hx-get="{{base}}/resources"
+                        hx-target="#resource-list" hx-sync="#resource-list:replace">&larr; Back to list</button>
+                <p role="status">Resource not found. It may have been deleted.</p>
+            </div>
+        </template>
 
         <footer>
             <div class="footer-item"><span class="footer-label">version</span> <span class="footer-value">{{.Build.Version}}</span></div>
@@ -332,7 +339,8 @@
         // Filter state owned by the page, not the server. Each chip
         // toggles membership in the relevant set; an empty set means
         // "no filter" → server returns everything for that axis.
-        const state = { kinds: new Set(), namespaces: new Set() };
+        const state = { kinds: new Set(), namespaces: new Set(), detailURL: null };
+        const resourceList = document.getElementById('resource-list');
 
         // Prefix the UI is served under (BASE_PATH), "" without one.
         const BASE_PATH = {{base}};
@@ -349,14 +357,30 @@
             return BASE_PATH + '/resources?' + p.toString();
         }
 
-        // refreshNow issues a request for the *current* filter selection
-        // and swaps it into #resource-list. Every refresh path — filter
-        // clicks, the manual button, the auto-refresh interval — goes
-        // through here, so a refresh can never silently drop the active
-        // filter. hx-sync="this:abort" on the target means a fresh
-        // request always wins over an in-flight poll.
+        // Rows carry the complete, base-prefixed detail URL. Keep it until
+        // the user goes back or changes a filter, including across swaps.
+        resourceList.addEventListener('htmx:configRequest', e => {
+            if (e.detail.target !== resourceList) return;
+            if (e.target.matches('.clickable-row')) {
+                state.detailURL = e.detail.path;
+            } else if (e.target.matches('.back-btn')) {
+                state.detailURL = null;
+            }
+            e.detail.path = state.detailURL || buildURL();
+        });
+
+        resourceList.addEventListener('htmx:beforeSwap', e => {
+            if (e.target === resourceList && state.detailURL && e.detail.xhr.status === 404) {
+                e.detail.serverResponse = document.getElementById('missing-resource').innerHTML;
+                e.detail.shouldSwap = true;
+                e.detail.isError = false;
+            }
+        });
+
+        // A single poller handles both views. A tick skips an in-flight
+        // request (this:abort), while explicit navigation replaces it.
         function refreshNow() {
-            htmx.ajax('GET', buildURL(), '#resource-list');
+            htmx.trigger(resourceList, 'refresh');
         }
 
         // Auto-refresh is a JS interval (not htmx `every 5s`) so it can
@@ -417,6 +441,8 @@
                 }
                 syncAllButton(rowId, set);
             }
+            state.detailURL = null;
+            htmx.trigger(resourceList, 'htmx:abort');
             refreshNow();
         });
 
