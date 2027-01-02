@@ -1,6 +1,7 @@
 <div class="detail-view">
     <button class="back-btn"
-            hx-get="{{base}}/resources?kind=*"
+            hx-get="{{base}}/resources"
+            hx-sync="#resource-list:replace"
             hx-target="#resource-list"
             hx-push-url="false">
         &larr; Back to list
@@ -51,11 +52,5 @@
             </div>
         </div>
         {{end}}
-    </div>
-
-    <div class="detail-refresh"
-         hx-get="{{base}}/detail?kind={{.Resource.Kind}}&name={{.Resource.Name}}&namespace={{.Resource.Namespace}}"
-         hx-target="#resource-list"
-         hx-trigger="every 5s">
     </div>
 </div>

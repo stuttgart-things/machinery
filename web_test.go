@@ -40,6 +40,8 @@ func TestWebIndex(t *testing.T) {
 		// Pause / manual-refresh controls (#75).
 		`id="toggle-refresh"`,
 		`id="refresh-now"`,
+		`hx-trigger="load, refresh"`,
+		`id="missing-resource"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("expected %q in index body", want)
@@ -331,11 +333,20 @@ func TestWebBasePath(t *testing.T) {
 	if !strings.Contains(index, `const BASE_PATH = "/machinery";`) {
 		t.Error("index: expected the JS refresh URL to carry the prefix")
 	}
+	// A second poller in the detail bypasses pause and races the page
+	// timer. The back button must use the current filters, not kind=*.
+	detail := get("/machinery/detail?kind=HarvesterVM&name=prefixed-vm&namespace=default").Body.String()
+	if strings.Contains(detail, "every 5s") || strings.Contains(detail, "/resources?kind=*") {
+		t.Error("detail refresh and back navigation must use the page's active view and filters")
+	}
 	for path, body := range map[string]string{
 		"index":     index,
 		"resources": get("/machinery/resources?kind=HarvesterVM").Body.String(),
-		"detail":    get("/machinery/detail?kind=HarvesterVM&name=prefixed-vm&namespace=default").Body.String(),
+		"detail":    detail,
 	} {
+		if path != "index" && !strings.Contains(body, `hx-sync="#resource-list:replace"`) {
+			t.Errorf("%s: navigation should replace an outstanding poll", path)
+		}
 		n := strings.Count(body, `hx-get="`)
 		if n == 0 {
 			t.Errorf("%s: expected hx-get links", path)

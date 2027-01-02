@@ -20,6 +20,7 @@ the namespace chip row, preserving the user's current selection. */}}
         <tr class="clickable-row"
             hx-get="{{base}}/detail?kind={{.Kind}}&name={{.Name}}&namespace={{.Namespace}}"
             hx-target="#resource-list"
+            hx-sync="#resource-list:replace"
             hx-push-url="false"
             style="cursor: pointer;">
             <td class="mono">{{.Name}}</td>
